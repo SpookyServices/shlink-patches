@@ -1,0 +1,122 @@
+name: Publish custom docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to bake into the image (passed as SHLINK_VERSION, e.g. 5.1.8-php8513)'
+        required: true
+        type: string
+      ref:
+        description: 'Branch, tag or commit to build (defaults to the branch selected in the UI)'
+        required: false
+        type: string
+      image_name:
+        description: 'Image name under ghcr.io (defaults to this repository)'
+        required: false
+        type: string
+      platforms:
+        description: 'Target platforms'
+        required: false
+        default: 'linux/amd64,linux/arm64/v8'
+        type: string
+      tag_latest:
+        description: 'Also tag the image as latest'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Resolve image name and tag
+        id: vars
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_IMAGE_NAME: ${{ inputs.image_name }}
+        run: |
+          set -eu
+
+          image="${INPUT_IMAGE_NAME:-${GITHUB_REPOSITORY}}"
+          image="${image#ghcr.io/}"
+          image="${image,,}"
+
+          # Docker tags only allow [a-z0-9_.-], so normalize the version without changing the value passed to the build
+          tag="$(printf '%s' "${INPUT_VERSION}" \
+            | tr '[:upper:]' '[:lower:]' \
+            | sed -E 's/[^a-z0-9_.-]+/-/g; s/-+/-/g; s/^[^a-z0-9_]+//' \
+            | cut -c1-128 \
+            | sed -E 's/[-.]+$//')"
+
+          if [ -z "${tag}" ]; then
+            echo "::error::Could not derive a valid docker tag from '${INPUT_VERSION}'"
+            exit 1
+          fi
+
+          echo "image=ghcr.io/${image}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+        with:
+          # Pinned for the same reason as the official Shlink workflow
+          image: tonistiigi/binfmt:qemu-v8.1.5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.vars.outputs.image }}
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.tag }}
+            type=raw,value=latest,enable=${{ inputs.tag_latest }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ inputs.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            SHLINK_VERSION=${{ inputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Write summary
+        run: |
+          {
+            echo "### Published \`${{ inputs.version }}\`"
+            echo
+            echo "Built from \`${{ inputs.ref || github.ref }}\`"
+            echo
+            echo '```'
+            echo '${{ steps.meta.outputs.tags }}'
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
