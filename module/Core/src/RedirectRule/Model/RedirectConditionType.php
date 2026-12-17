@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Shlinkio\Shlink\Core\RedirectRule\Model;
 
+use Cake\Chronos\Chronos;
+use DateTimeImmutable;
 use Shlinkio\Shlink\Core\Model\Browser;
 use Shlinkio\Shlink\Core\Model\DeviceType;
 use Shlinkio\Shlink\Core\Util\IpAddressUtils;
+use Throwable;
 
 use function Shlinkio\Shlink\Core\ArrayUtils\contains;
 use function Shlinkio\Shlink\Core\enumValues;
+use function trim;
 
 use const Shlinkio\Shlink\ISO_COUNTRY_CODES;
 
@@ -39,7 +43,23 @@ enum RedirectConditionType: string
             RedirectConditionType::IP_ADDRESS => IpAddressUtils::isStaticIpCidrOrWildcard($value),
             RedirectConditionType::GEOLOCATION_COUNTRY_CODE => contains($value, ISO_COUNTRY_CODES),
             RedirectConditionType::QUERY_PARAM => $value !== '',
+            RedirectConditionType::BEFORE_DATE, RedirectConditionType::AFTER_DATE => self::isValidDate($value),
             default => true,
         };
+    }
+
+    private static function isValidDate(string $value): bool
+    {
+        if (trim($value) === '') {
+            return false;
+        }
+
+        try {
+            Chronos::parse($value);
+            $lastErrors = DateTimeImmutable::getLastErrors();
+            return $lastErrors === false || ($lastErrors['warning_count'] === 0 && $lastErrors['error_count'] === 0);
+        } catch (Throwable) {
+            return false;
+        }
     }
 }
