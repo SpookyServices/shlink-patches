@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Shlinkio\Shlink\Core\Model\Browser;
 use Shlinkio\Shlink\Core\Model\DeviceType;
 use Shlinkio\Shlink\Core\RedirectRule\Entity\RedirectCondition;
@@ -234,6 +235,29 @@ class RedirectConditionTest extends TestCase
     {
         yield 'date later than current' => [Chronos::now()->addHours(1), false];
         yield 'date earlier than current' => [Chronos::now()->subHours(1), true];
+    }
+
+    #[Test]
+    #[TestWith([RedirectConditionType::BEFORE_DATE, 'not-a-date'])]
+    #[TestWith([RedirectConditionType::BEFORE_DATE, '2030-13-45'])]
+    #[TestWith([RedirectConditionType::BEFORE_DATE, '2099-02-30'])]
+    #[TestWith([RedirectConditionType::BEFORE_DATE, ''])]
+    #[TestWith([RedirectConditionType::BEFORE_DATE, '   '])]
+    #[TestWith([RedirectConditionType::BEFORE_DATE, null])]
+    #[TestWith([RedirectConditionType::AFTER_DATE, 'not-a-date'])]
+    #[TestWith([RedirectConditionType::AFTER_DATE, '2030-13-45'])]
+    #[TestWith([RedirectConditionType::AFTER_DATE, '2025-02-30'])]
+    #[TestWith([RedirectConditionType::AFTER_DATE, ''])]
+    #[TestWith([RedirectConditionType::AFTER_DATE, '   '])]
+    #[TestWith([RedirectConditionType::AFTER_DATE, null])]
+    public function invalidDateConditionDoesNotMatch(RedirectConditionType $type, string|null $matchValue): void
+    {
+        $reflection = new ReflectionClass(RedirectCondition::class);
+        $condition = $reflection->newInstanceWithoutConstructor();
+        $reflection->getProperty('type')->setValue($condition, $type);
+        $reflection->getProperty('matchValue')->setValue($condition, $matchValue);
+
+        self::assertFalse($condition->matchesRequest(ServerRequestFactory::fromGlobals()));
     }
 
     #[Test]
