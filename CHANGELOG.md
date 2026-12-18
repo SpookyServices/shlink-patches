@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+### Added
+* *Nothing*
+
+### Changed
+* *Nothing*
+
+### Deprecated
+* *Nothing*
+
+### Removed
+* *Nothing*
+
+### Fixed
+* [#2720](https://github.com/getshlink/shlink/issues/2720) Fix 500 error returned when visiting a short URL with an invalid date in a date-related redirect condition.
+
+
 ## [5.2.0] - 2026-12-12
 ### Added
 * [#2671](https://github.com/getshlink/shlink/issues/2671) Add support for Mercure 1.0.
